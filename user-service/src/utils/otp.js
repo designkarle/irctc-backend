@@ -16,15 +16,55 @@ const ATTEMPT_MAX = parseInt(config.OTP_MAX_VERIFY_ATTEMPTS || '5', 10);
 const OTP_TTL = parseInt(config.OTP_TTL || '300', 10);
 const HMAC_SECRET = config.OTP_HMAC_SECRET
 
+/**
+ * Count one event in a FIXED window that starts at the first event.
+ *
+ * The old code ran `INCR key` then `EXPIRE key 3600` on every event. EXPIRE
+ * doesn't extend the timer, it REPLACES it, so the counter only cleared after a
+ * full window with ZERO events. "5 per hour" silently became "5 without an
+ * hour-long break": one OTP every 50 minutes was blocked on the 6th request,
+ * though no single hour ever held more than 2. (Reported by a viewer, thanks!)
+ *
+ * Two more bugs lived in the same pattern:
+ *   - Race: the count was read with GET and incremented later, so parallel
+ *     requests all saw the same count and all got through.
+ *   - Stuck key: a crash between INCR and EXPIRE left a key with NO TTL,
+ *     blocking that email forever.
+ *
+ * Fix: both commands run in one MULTI transaction (atomic):
+ *   SET key 0 EX window NX → creates the key WITH its timer, only if it doesn't
+ *                            exist yet. An existing key's timer is never touched.
+ *   INCR key               → returns the new count; callers decide on THAT value,
+ *                            so there is no read-then-write gap.
+ * (Redis 7 offers `EXPIRE key ttl NX` for this; docker-compose runs Redis 6.2.)
+ *
+ * @returns {Promise<number>} the count INCLUDING this event
+ */
+async function countInWindow(key, windowSeconds){
+     const results = await redis
+          .multi()
+          .set(key, 0, 'EX', windowSeconds, 'NX')
+          .incr(key)
+          .exec();
+
+     // ioredis returns [[err, value], ...]. Never trust a half-applied result.
+     for (const [err] of results) {
+          if (err) throw err;
+     }
+     return results[1][1];
+}
+
 function hmacFor(email, otp){
      return crypto.createHmac('sha256', HMAC_SECRET).update(email + ":" + otp).digest('hex');
 }
 async function generateAndStoreOtp(meta){
      return requireRedis('OTP generation', async () => {
-          // how many otp's you can send in an hour
+          // How many OTPs this email may request per hour. Counted FIRST and
+          // atomically, so parallel requests can't all slip under the limit.
+          // A rejected request is counted too, but it never extends the window.
           const rateKey = `otp:rate:${meta.email}`;
-          const sentCount = parseInt(await redis.get(rateKey) || '0', 10);
-          if(sentCount >= RATE_MAX){
+          const sentCount = await countInWindow(rateKey, 3600);
+          if(sentCount > RATE_MAX){
                throw new TooManyRequestsError(
                     "Too many OTP requests. Try again later.",
                     "OTP_RATE_LIMIT"
@@ -43,8 +83,6 @@ async function generateAndStoreOtp(meta){
                hashedOtp: hashed,
                meta
           }), 'EX', OTP_TTL);
-          await redis.incr(rateKey);
-          await redis.expire(rateKey, 3600);
           return {otp, otpSessionId};
      });
 }
@@ -56,8 +94,11 @@ async function verifyOtp(otp, otpSessionId){
 
           const {hashedOtp: storedOtp, meta} = JSON.parse(rawData);
           const attemptsKey = `otp:attempts:${meta.email}`;
-          const attemptsCount = parseInt(await redis.get(attemptsKey) || '0', 10);
-          if(attemptsCount >= ATTEMPT_MAX){
+          // Reserve this attempt BEFORE comparing. With the old GET-then-check,
+          // parallel guesses all read the same count and were all compared, so a
+          // 6-digit OTP could be brute-forced far past the 5-attempt limit.
+          const attemptsCount = await countInWindow(attemptsKey, OTP_TTL);
+          if(attemptsCount > ATTEMPT_MAX){
                throw new TooManyRequestsError("Too many attempts to verify OTP");
           }
           const hashedOtp = hmacFor(meta.email, otp);
@@ -79,8 +120,7 @@ async function verifyOtp(otp, otpSessionId){
                await redis.del(`otp:rate:${meta.email}`);
                return meta;
           }else{
-               await redis.incr(attemptsKey);
-               await redis.expire(attemptsKey, OTP_TTL);
+               // This attempt was already counted above.
                return null;
           }
      });
