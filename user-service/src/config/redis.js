@@ -34,7 +34,7 @@ class RedisClient {
 
           RedisClient.instance.on('error', (error) =>{
                RedisClient.isConnected = false;
-               logger.error("Redis connection error", error);
+               logger.error("Redis connection error", { error: error.message, code: error.code }) // no stack: this fires on every reconnect attempt;
           })
 
           RedisClient.instance.on('close', () =>{

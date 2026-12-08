@@ -276,7 +276,8 @@ Single entrypoint. Routes requests to backend services, enforces JWT, applies pe
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/health` | Liveness |
+| GET | `/livez` | Liveness: process only, never checks dependencies |
+| GET | `/readyz` | Readiness: dependencies reachable and not shutting down (`/health` redirects here) |
 | GET | `/api/gateway/health` | Aggregate downstream health |
 | GET | `/api/gateway/circuit-breakers` | Inspect breaker state |
 | ANY | `/api/users/*` → user-service | |
@@ -307,7 +308,7 @@ User registration, OTP verification, JWT issuance + rotation, Google OAuth, prof
 | PUT | `/user/profile` | JWT |
 | DELETE | `/user/profile` | JWT |
 | GET | `/user/internal/:userId` | `INTERNAL_SERVICE_KEY` |
-| GET | `/health` | — |
+| GET | `/livez`, `/readyz` | Liveness / readiness (`/health` redirects to `/readyz`) |
 
 **Kafka — produces:** `notification.otp-email`, `notification.welcome-email`
 
@@ -350,7 +351,7 @@ Source of truth for stations, trains, routes and schedules. Publishes domain eve
 | GET | `/schedule` | List schedules |
 | POST | `/schedule` | Create schedule |
 | PUT | `/schedule/:scheduleId` | Cancel schedule |
-| GET | `/health` | — |
+| GET | `/livez`, `/readyz` | Liveness / readiness (`/health` redirects to `/readyz`) |
 
 **Kafka — produces:** `admin.station-created`, `admin.train-created`, `admin.route-created`, `admin.schedule-created`, `admin.schedule-cancelled`
 
@@ -377,7 +378,7 @@ Orchestrates the booking saga: locks seats in inventory, creates a payment order
 | GET | `/bookings/:bookingId` | JWT |
 | POST | `/bookings/:bookingId/verify-payment` | JWT |
 | POST | `/bookings/:bookingId/cancel` | JWT |
-| GET | `/health` | — |
+| GET | `/livez`, `/readyz` | Liveness / readiness (`/health` redirects to `/readyz`) |
 
 **Kafka — produces:** `booking.confirmed`, `booking.failed`, `booking.cancelled`
 **Kafka — consumes:** `payment.success`, `payment.failed`, `admin.schedule-cancelled`
@@ -397,7 +398,7 @@ Razorpay integration. Creates payment orders, verifies signatures, processes web
 | POST | `/orders/:paymentOrderId/verify` | `INTERNAL_SERVICE_KEY` |
 | POST | `/refunds` | `INTERNAL_SERVICE_KEY` |
 | POST | `/webhooks/razorpay` | Razorpay signature (raw body) |
-| GET | `/health` | — |
+| GET | `/livez`, `/readyz` | Liveness / readiness (`/health` redirects to `/readyz`) |
 
 **Kafka — produces:** `payment.success`, `payment.failed`
 
@@ -584,7 +585,7 @@ LOG_LEVEL=info
 
 DATABASE_URL=postgres://admin:irctcpass@localhost:5432/user_service_database
 REDIS_URL=redis://:irctcpass@localhost:6379
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 
 ALLOWED_ORIGINS=http://localhost:4000,http://localhost:4001,http://localhost:4005
 
@@ -612,7 +613,7 @@ NODE_ENV=development
 LOG_LEVEL=info
 
 ELASTICSEARCH_URL=http://localhost:9200
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=search-service
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4000,http://localhost:4001
 ES_RECREATE_INDICES=true
@@ -627,7 +628,7 @@ LOG_LEVEL=info
 DATABASE_URL=postgres://admin:irctcpass@localhost:5432/admin_service_database
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4000,http://localhost:4001,http://localhost:4003,http://localhost:4005
 
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=admin-service
 
 INTERNAL_SERVICE_KEY=your_shared_internal_service_key
@@ -640,7 +641,7 @@ NODE_ENV=development
 LOG_LEVEL=info
 
 ALLOWED_ORIGINS=http://localhost:4000,http://localhost:4001,http://localhost:4004
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=notification-service
 
 SENDGRID_API_KEY=SG.your_key
@@ -658,7 +659,7 @@ DATABASE_URL=postgres://admin:irctcpass@localhost:5432/booking_service_database
 REDIS_URL=redis://:irctcpass@localhost:6379
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4000
 
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=booking-service
 
 INVENTORY_SERVICE_URL=http://localhost:4007
@@ -681,7 +682,7 @@ LOG_LEVEL=info
 DATABASE_URL=postgres://admin:irctcpass@localhost:5432/payment_service_database
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4000
 
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=payment-service
 
 INTERNAL_SERVICE_KEY=your_shared_internal_service_key
@@ -701,7 +702,7 @@ LOG_LEVEL=info
 DATABASE_URL=postgres://admin:irctcpass@localhost:5432/inventory_service_database
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4000
 
-KAFKA_BROKER=localhost:9093
+KAFKA_BROKERS=localhost:9093
 KAFKA_CLIENT_ID=inventory-service
 
 LOCK_TTL_SECONDS=300

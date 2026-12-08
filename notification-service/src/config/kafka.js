@@ -3,7 +3,9 @@ const logger = require('./logger');
 const { config } = require('.');
 const kafka = new Kafka({
      clientId: config.KAFKA_CLIENT_ID,
-     brokers: [config.KAFKA_BROKER || 'localhost:9093'],
+     // A list, not one host: on Amazon MSK there are 2-3 brokers for HA, and the
+     // client should know all of them. No 'localhost' fallback — see config/index.js.
+     brokers: config.KAFKA_BROKER_LIST,
      logLevel: logLevel.ERROR,
      retry: {
           initialRetryTime: 300,
@@ -24,6 +26,18 @@ const producer = kafka.producer({
      allowAutoTopicCreation: true,
      retry: { retries: 3 },
 });
+
+// Readiness for a consumer-only service = "am I in my consumer group, pulling
+// messages?". Tracked from KafkaJS instrumentation events. On CRASH KafkaJS
+// restarts the consumer itself when it can (GROUP_JOIN fires again).
+let isConsumerConnected = false;
+consumer.on(consumer.events.GROUP_JOIN, () => { isConsumerConnected = true; });
+consumer.on(consumer.events.CRASH, () => { isConsumerConnected = false; });
+consumer.on(consumer.events.DISCONNECT, () => { isConsumerConnected = false; });
+consumer.on(consumer.events.STOP, () => { isConsumerConnected = false; });
+
+/** Readiness probe. */
+const isConsumerReady = () => isConsumerConnected;
 
 let isProducerConnected = false;
 
@@ -69,4 +83,5 @@ module.exports = {
      disconnectConsumer,
      disconnectProducer,
      disconnectAll,
+     isConsumerReady,
 };

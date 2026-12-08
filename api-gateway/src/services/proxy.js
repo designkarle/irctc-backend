@@ -85,7 +85,6 @@ const circuitBreakers = {
  */
 async function forwardRequest(serviceUrl, path, method, data, headers, circuitBreaker) {
      const url = `${serviceUrl}${path}`;
-     logger.info(url);
      // http://localhost:4001/auth/login
      const requestConfig = {
           method,
@@ -114,8 +113,8 @@ async function forwardRequest(serviceUrl, path, method, data, headers, circuitBr
           requestConfig.params = data;
      }
 
+     // Never log the forwarded headers: they carry cookies and the Authorization token.
      logger.debug(`Forwarding ${method} ${url}`, {
-          headers: requestConfig.headers,
           hasData: !!data,
           timeout: config.SERVICE_TIMEOUT_MS,
      });
@@ -164,7 +163,7 @@ async function forwardRequest(serviceUrl, path, method, data, headers, circuitBr
           }
 
           // Network error or service down--You would have seen this in video
-          logger.error(`Network error while calling ${serviceUrl}:`, err.message);
+          logger.error(`Network error while calling ${serviceUrl}`, { err });
           throw new ServiceUnavailableError(`Service temporarily unavailable: ${err.message}`);
      }
 }
@@ -184,13 +183,10 @@ function createProxy(serviceName, serviceUrl) {
                // Extract path (remove /api prefix only)
                // Gateway: /api/users/auth/login -> Service: /auth/login
                // Gateway: /api/users/user/profile -> Service: /user/profile
-               logger.info(req.path);
                const pathParts = req.path.split('/').filter(Boolean);
-               logger.info(pathParts);
                // Remove 'users' (first part), keep the rest
                // ['users', 'auth', 'login'] -> ['auth', 'login'] -> '/auth/login'
                const servicePath = '/' + pathParts.slice(1).join('/');
-               logger.info(servicePath);
 
                const result = await forwardRequest(
                     serviceUrl,

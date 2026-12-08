@@ -4,7 +4,8 @@ const {config} = require('../config');
 const authService = require('../services/auth.service');
 const getDeviceFingerprint = require("../utils/deviceFingerprint");
 
-const isProd = process.env.NODE_ENV === 'production';
+// Read from validated config, not process.env directly (one source of truth).
+const isProd = config.IS_PROD;
 
 const cookieOptions = (maxAge) => ({
      httpOnly: true,

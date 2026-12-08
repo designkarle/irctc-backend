@@ -21,6 +21,9 @@
  * so SIGTERM mid-compensation left a saga half-rolled-back.
  *
  * ─── The order that matters ──────────────────────────────────────────────────
+ *   0. fail readiness, then WAIT          (readinessDrainStep below) so the load
+ *                                          balancer stops routing here before we
+ *                                          close the door on requests it already sent
  *   1. stop accepting new HTTP work        (but don't block on it)
  *   2. stop consuming Kafka, draining in-flight handlers
  *   3. stop background jobs, awaiting the current cycle
@@ -66,6 +69,27 @@ function closeHttpServer(server, logger, graceMs = 10_000) {
      });
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Step 0 of every shutdown: make /readyz return 503, then give the load balancer
+ * time to notice. The LB only probes every few seconds; if we closed the server
+ * immediately, requests it already routed to us during that window would hit a
+ * closed door and the user would get a 502.
+ *
+ * @param {() => void} markShuttingDown  flips the flag that /readyz reads
+ * @param {number}     delayMs           ~ the LB health-check interval
+ */
+function readinessDrainStep(markShuttingDown, delayMs) {
+     return {
+          name: 'stop advertising readiness',
+          fn: async () => {
+               markShuttingDown();
+               if (delayMs > 0) await sleep(delayMs);
+          },
+     };
+}
+
 /**
  * @param {object}   opts
  * @param {object}   opts.logger
@@ -98,7 +122,7 @@ function installGracefulShutdown({ logger, steps, timeoutMs = 30_000 }) {
                } catch (error) {
                     // Never let one failed step strand the others — especially the
                     // consumer drain, which is the one that prevents message loss.
-                    logger.error(`Shutdown step failed: ${name}`, { error: error.message });
+                    logger.error(`Shutdown step failed: ${name}`, { err: error });
                }
           }
 
@@ -113,4 +137,4 @@ function installGracefulShutdown({ logger, steps, timeoutMs = 30_000 }) {
      return { shutdown, isShuttingDown: () => shuttingDown };
 }
 
-module.exports = { installGracefulShutdown, closeHttpServer };
+module.exports = { installGracefulShutdown, closeHttpServer, readinessDrainStep, sleep };

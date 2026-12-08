@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { config } = require('../config');
 const logger = require('../config/logger');
+const { attachToAxios } = require('../../../shared/utils/requestContext');
 
 const client = axios.create({
      baseURL: config.ADMIN_SERVICE_URL,
@@ -10,6 +11,9 @@ const client = axios.create({
           'x-internal-service-key': config.INTERNAL_SERVICE_KEY,
      },
 });
+
+// Forward the current request's x-request-id on every call (correlation IDs).
+attachToAxios(client);
 
 const STATION_CACHE_TTL_MS = 10 * 60 * 1000;
 const stationCache = new Map();

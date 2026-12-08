@@ -1,5 +1,6 @@
 const os = require('os');
 const crypto = require('crypto');
+const { kafkaHeaders, runWithRequestId, HEADER } = require('./requestContext');
 
 /**
  * Transactional outbox.
@@ -45,7 +46,7 @@ const MAX_BACKOFF_SECONDS = 300;
  * @param {object}   opts
  * @param {object}   opts.prisma       service's Prisma client
  * @param {object}   opts.logger       service's Winston logger
- * @param {Function} opts.sendMessage  (topic, key, payload) => Promise — the service's producer
+ * @param {Function} opts.sendMessage  (topic, key, payload, headers) => Promise — the service's producer
  * @param {number}  [opts.intervalMs]  relay poll interval
  * @param {number}  [opts.batchSize]   rows claimed per pass
  */
@@ -71,11 +72,17 @@ function createOutbox({ prisma, logger, sendMessage, intervalMs = 1000, batchSiz
           }
           if (!topic) throw new Error('enqueue() requires a topic');
 
+          // Capture the correlation id NOW, while we're still inside the request.
+          // The relay publishes later from a timer, outside any request context,
+          // so this row is the only thing that can carry the id across the gap.
+          const headers = kafkaHeaders();
+
           await tx.outboxEvent.create({
                data: {
                     topic,
                     eventKey: key || `${topic}-${Date.now()}`,
                     payload,
+                    headers: Object.keys(headers).length > 0 ? headers : undefined,
                },
           });
      }
@@ -104,7 +111,7 @@ function createOutbox({ prisma, logger, sendMessage, intervalMs = 1000, batchSiz
                     FOR UPDATE SKIP LOCKED
                ) due
                WHERE o.id = due.id
-               RETURNING o.id, o.topic, o."eventKey", o.payload, o.attempts
+               RETURNING o.id, o.topic, o."eventKey", o.payload, o.headers, o.attempts
           `;
      }
 
@@ -137,7 +144,12 @@ function createOutbox({ prisma, logger, sendMessage, intervalMs = 1000, batchSiz
 
           for (const row of batch) {
                try {
-                    await sendMessage(row.topic, row.eventKey, row.payload);
+                    const headers = row.headers || {};
+                    const publish = () => sendMessage(row.topic, row.eventKey, row.payload, headers);
+                    // Re-enter the original request's context so the producer's
+                    // "Message sent" log line carries the same id.
+                    const requestId = headers[HEADER];
+                    await (requestId ? runWithRequestId(requestId, publish) : publish());
                     await markPublished(row.id);
                     published++;
                } catch (error) {

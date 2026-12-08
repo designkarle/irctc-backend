@@ -1,6 +1,7 @@
 const { producer, connectProducer } = require('../../config/kafka');
 const logger = require('../../config/logger');
 const { KAFKA_TOPICS } = require('../../../../shared/constants/kafka-topics');
+const { kafkaHeaders } = require('../../../../shared/utils/requestContext');
 
 class PaymentProducer {
      constructor() { this.isInitialized = false; }
@@ -12,7 +13,9 @@ class PaymentProducer {
           }
      }
 
-     async sendMessage(topic, key, value) {
+     // headers: correlation id. The outbox relay passes the stored ones; direct calls
+     // pick up the current request's id.
+     async sendMessage(topic, key, value, headers = kafkaHeaders()) {
           try {
                await this.initialize();
                const result = await producer.send({
@@ -20,6 +23,7 @@ class PaymentProducer {
                     messages: [{
                          key: key || `${topic}-${Date.now()}`,
                          value: JSON.stringify(value),
+                         headers,
                          timestamp: Date.now().toString(),
                     }],
                });

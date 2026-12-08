@@ -4,7 +4,9 @@ const { config } = require('.');
 
 const kafka = new Kafka({
      clientId: config.KAFKA_CLIENT_ID,
-     brokers: [config.KAFKA_BROKER],
+     // A list, not one host: on Amazon MSK there are 2-3 brokers for HA, and the
+     // client should know all of them. No 'localhost' fallback — see config/index.js.
+     brokers: config.KAFKA_BROKER_LIST,
      logLevel: logLevel.ERROR,
      retry: { initialRetryTime: 300, retries: 8, maxRetryTime: 30000 },
 });
