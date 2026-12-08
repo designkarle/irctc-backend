@@ -1,43 +1,63 @@
-const config = {
-     PORT: process.env.PORT || 4000,
-     SERVICE_NAME: require('../../package.json').name,
-     NODE_ENV: process.env.NODE_ENV || 'development',
+// Validated once at boot — see booking-service/src/config/index.js for the rules.
+//
+// The gateway used to fall back to http://localhost:400X for every service.
+// Inside a container, localhost is the gateway itself — the gateway would boot
+// green and 503 every request. Service URLs are now required.
+const { z } = require('zod');
+const { loadConfig } = require('../../../shared/utils/loadConfig');
 
-     REDIS_URL: process.env.REDIS_URL,
-     ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || 'http://localhost:3000',
+const url = z.url();
+const int = (def) => z.coerce.number().int().positive().default(def);
 
-     JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET,
-     JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET,
-     ACCESS_TOKEN_EXP: process.env.ACCESS_TOKEN_EXP,
-     REFRESH_TOKEN_EXP: process.env.REFRESH_TOKEN_EXP,
-     ACCESS_TOKEN_EXP_SEC: parseInt(process.env.ACCESS_TOKEN_EXP_SEC || '900', 10),
-     REFRESH_TOKEN_EXP_SEC: parseInt(process.env.REFRESH_TOKEN_EXP_SEC || '604800', 10),
+const schema = z.object({
+     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+     PORT: int(4000),
+     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('info'),
 
-     RATE_LIMIT_WINDOW_MS: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
-     RATE_LIMIT_MAX_REQUESTS: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+     // ── Backing services ─────────────────────────────────────────────────
+     REDIS_URL: z.string().min(1),
+     ALLOWED_ORIGINS: z.string().min(1),
 
-     SERVICES: {
-          USER_SERVICE_URL: process.env.USER_SERVICE_URL || 'http://localhost:4001',
-          SEARCH_SERVICE_URL: process.env.SEARCH_SERVICE_URL || 'http://localhost:4002',
-          ADMIN_SERVICE_URL: process.env.ADMIN_SERVICE_URL || 'http://localhost:4003',
-          NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:4004',
-          BOOKING_SERVICE_URL: process.env.BOOKING_SERVICE_URL || 'http://localhost:4005',
-          PAYMENT_SERVICE_URL: process.env.PAYMENT_SERVICE_URL || 'http://localhost:4006',
-          INVENTORY_SERVICE_URL: process.env.INVENTORY_SERVICE_URL || 'http://localhost:4007'
-     },
+     // ── Secrets ──────────────────────────────────────────────────────────
+     // Only the ACCESS secret: the gateway verifies access tokens and nothing
+     // else. The refresh secret stays in user-service (least privilege).
+     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 chars'),
 
-     SERVICE_TIMEOUT_MS: parseInt(process.env.SERVICE_TIMEOUT_MS || '60000', 10),
+     // ── Downstream services: REQUIRED, no localhost fallback ─────────────
+     USER_SERVICE_URL: url,
+     SEARCH_SERVICE_URL: url,
+     ADMIN_SERVICE_URL: url,
+     BOOKING_SERVICE_URL: url,
+     PAYMENT_SERVICE_URL: url,
+     INVENTORY_SERVICE_URL: url,
+     // notification-service has no public API; nothing routes to it.
+     NOTIFICATION_SERVICE_URL: url.optional(),
 
-     CIRCUIT_BREAKER_THRESHOLD: parseInt(process.env.CIRCUIT_BREAKER_THRESHOLD || '5', 10),
-     CIRCUIT_BREAKER_TIMEOUT: parseInt(process.env.CIRCUIT_BREAKER_TIMEOUT || '60000', 10),
-};
+     // ── Tuning knobs ─────────────────────────────────────────────────────
+     RATE_LIMIT_WINDOW_MS: int(900000),
+     RATE_LIMIT_MAX_REQUESTS: int(100),
+     SERVICE_TIMEOUT_MS: int(60000),
+     CIRCUIT_BREAKER_THRESHOLD: int(5),
+     CIRCUIT_BREAKER_TIMEOUT: int(60000),
 
-const requiredConfig = ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'];
-
-requiredConfig.forEach((key) => {
-     if (!config[key]) {
-          throw new Error(`Missing required environment variable: ${key}`);
-     }
+     SHUTDOWN_DRAIN_DELAY_MS: z.coerce.number().int().min(0).default(5000),
 });
+
+const env = loadConfig(schema, 'api-gateway');
+
+const config = {
+     ...env,
+     SERVICE_NAME: require('../../package.json').name,
+     IS_PROD: env.NODE_ENV === 'production',
+     SERVICES: {
+          USER_SERVICE_URL: env.USER_SERVICE_URL,
+          SEARCH_SERVICE_URL: env.SEARCH_SERVICE_URL,
+          ADMIN_SERVICE_URL: env.ADMIN_SERVICE_URL,
+          NOTIFICATION_SERVICE_URL: env.NOTIFICATION_SERVICE_URL,
+          BOOKING_SERVICE_URL: env.BOOKING_SERVICE_URL,
+          PAYMENT_SERVICE_URL: env.PAYMENT_SERVICE_URL,
+          INVENTORY_SERVICE_URL: env.INVENTORY_SERVICE_URL,
+     },
+};
 
 module.exports = { config };

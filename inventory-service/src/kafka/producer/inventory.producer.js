@@ -1,6 +1,7 @@
 const { producer, connectProducer } = require('../../config/kafka');
 const logger = require('../../config/logger');
 const { KAFKA_TOPICS } = require('../../../../shared/constants/kafka-topics');
+const { kafkaHeaders } = require('../../../../shared/utils/requestContext');
 
 const MAX_PUBLISH_RETRIES = 3;
 const RETRY_DELAY_MS = 500;
@@ -19,7 +20,9 @@ class InventoryProducer {
       * Send a message with retries. Availability updates are important for
       * keeping search results accurate — retry before giving up.
       */
-     async sendMessage(topic, key, value) {
+     // headers: correlation id. The outbox relay passes the stored ones; direct calls
+     // pick up the current request's id.
+     async sendMessage(topic, key, value, headers = kafkaHeaders()) {
           await this.initialize();
 
           let lastError;
@@ -30,6 +33,7 @@ class InventoryProducer {
                          messages: [{
                               key: key || `${topic}-${Date.now()}`,
                               value: JSON.stringify(value),
+                              headers,
                               timestamp: Date.now().toString(),
                          }],
                     });

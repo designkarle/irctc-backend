@@ -18,7 +18,10 @@ const corsMiddleware = cors({
      },
      credentials: true,
      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-     allowedHeaders: ['Content-Type', 'Authorization'],
+     // x-request-id: a client may send its own correlation id, and the browser
+     // app may read ours (e.g. to show "quote this id to support").
+     allowedHeaders: ['Content-Type', 'Authorization', 'x-request-id'],
+     exposedHeaders: ['x-request-id'],
 });
 
 module.exports = { corsMiddleware };

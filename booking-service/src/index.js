@@ -1,16 +1,18 @@
 require('dotenv').config();
 const express = require('express');
 const helmet = require('helmet');
+const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
-const { config } = require('./config');
 const cookieParser = require('cookie-parser');
 
 const { corsMiddleware } = require('./middlewares/cors.middleware');
 const errorHandler = require('./middlewares/error.middleware');
 const { reqLogger } = require('./middlewares/req.middleware');
-const { disconnectProducer, disconnectConsumer } = require('./config/kafka');
+const { disconnectProducer, disconnectConsumer, isProducerReady } = require('./config/kafka');
 const { RedisClient } = require('./config/redis');
-const { installGracefulShutdown, closeHttpServer } = require('../../shared/utils/gracefulShutdown');
+const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
+const { registerHealthRoutes } = require('../../shared/utils/health');
+const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 
 const prisma = require('./config/prisma');
 const outbox = require('./utils/outbox');
@@ -20,6 +22,10 @@ const { startBookingExpiryJob, stopBookingExpiryJob } = require('./utils/booking
 
 const app = express();
 
+let shuttingDown = false;
+
+// FIRST: every log line after this point carries the request's correlation id.
+app.use(requestContextMiddleware);
 app.use(corsMiddleware);
 app.use(helmet({
      crossOriginOpenerPolicy: false,
@@ -34,26 +40,17 @@ app.get("/", (req, res) => {
      res.send("Hello from booking-service");
 })
 
-// Health check (includes Redis + PostgreSQL)
-app.get('/health', async (req, res) => {
-     let dbHealthy = false;
-     try {
-          await prisma.$queryRaw`SELECT 1`;
-          dbHealthy = true;
-     } catch (e) {
-          logger.error('Health check: DB unreachable', { error: e.message });
-     }
-
-     const redisHealthy = RedisClient.isReady();
-     const healthy = dbHealthy && redisHealthy;
-
-     res.status(healthy ? 200 : 503).json({
-          success: healthy,
-          message: healthy ? 'Booking Service is healthy' : 'Booking Service is degraded',
-          redis: redisHealthy,
-          database: dbHealthy,
-          timestamp: new Date().toISOString(),
-     });
+// /livez: process only. /readyz: can we take bookings? Needs Postgres (state),
+// Redis (seat locks) and the Kafka producer (saga events).
+registerHealthRoutes({
+     app,
+     service: config.SERVICE_NAME,
+     isShuttingDown: () => shuttingDown,
+     checks: {
+          postgres: () => prisma.$queryRaw`SELECT 1`,
+          redis: () => RedisClient.getInstance().ping(),
+          kafkaProducer: () => isProducerReady(),
+     },
 });
 
 // API Routes
@@ -81,6 +78,9 @@ const startServer = async () => {
           installGracefulShutdown({
                logger,
                steps: [
+                    // 0. Fail readiness, then give the load balancer time to notice.
+                    readinessDrainStep(() => { shuttingDown = true; }, config.SHUTDOWN_DRAIN_DELAY_MS),
+
                     // 1. Stop taking new HTTP work.
                     { name: 'http server', fn: () => closeHttpServer(server, logger) },
 
@@ -105,7 +105,7 @@ const startServer = async () => {
           });
 
      } catch (error) {
-          logger.error('Failed to start server', error);
+          logger.error('Failed to start server', { err: error });
           process.exit(1);
      }
 };

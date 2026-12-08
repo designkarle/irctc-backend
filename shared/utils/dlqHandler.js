@@ -11,6 +11,7 @@
  */
 
 const { DLQ_MAX_RETRIES } = require('../constants/kafka-topics');
+const { runWithRequestId, requestIdFromKafka } = require('./requestContext');
 
 /**
  * @param {import('kafkajs').Producer} producer  – Kafka producer (for sending to DLQ)
@@ -23,7 +24,16 @@ function withDLQ(producer, dlqTopic, logger, handler) {
      // In-memory retry tracker: key = `${topic}:${partition}:${offset}` → attempt count
      const retryMap = new Map();
 
-     return async ({ topic, partition, message }) => {
+     // Restore the producer's correlation id (from the Kafka headers) around the
+     // whole message lifecycle, so every log line — including the retry and DLQ
+     // lines below — and every HTTP call / event the handler makes carries it.
+     // Doing it here once means every consumer gets it for free.
+     return ({ topic, partition, message }) =>
+          runWithRequestId(requestIdFromKafka(message), () =>
+               processMessage({ topic, partition, message })
+          );
+
+     async function processMessage({ topic, partition, message }) {
           const msgKey = `${topic}:${partition}:${message.offset}`;
           const attempt = (retryMap.get(msgKey) || 0) + 1;
           retryMap.set(msgKey, attempt);
@@ -66,7 +76,7 @@ function withDLQ(producer, dlqTopic, logger, handler) {
                     throw error;
                }
           }
-     };
+     }
 }
 
 async function sendToDLQ(producer, dlqTopic, originalTopic, partition, message, error, logger) {

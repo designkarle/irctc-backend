@@ -1,8 +1,8 @@
 require('dotenv').config();
 const express = require('express');
 const helmet = require('helmet');
+const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
-const { config } = require('./config');
 const cookieParser = require('cookie-parser');
 // Routes
 const stationRoutes = require('./routes/station.route');
@@ -14,41 +14,43 @@ const { corsMiddleware } = require('./middlewares/cors.middleware');
 const errorHandler = require('./middlewares/error.middleware');
 const { reqLogger } = require('./middlewares/req.middleware');
 const { disconnectProducer } = require('./config/kafka');
-const { installGracefulShutdown, closeHttpServer } = require('../../shared/utils/gracefulShutdown');
+const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
+const { registerHealthRoutes } = require('../../shared/utils/health');
+const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 const prisma = require('./config/prisma');
 
 const app = express();
 
+let shuttingDown = false;
+
+// FIRST: every log line after this point carries the request's correlation id.
+app.use(requestContextMiddleware);
 app.use(corsMiddleware);
 app.use(helmet({
      crossOriginOpenerPolicy: false,
      crossOriginEmbedderPolicy: false
 }));
+// One structured line per request (method, path, status, duration, requestId).
+// The old extra middleware here logged every request a second time.
 app.use(reqLogger);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-// Request logging
-app.use((req, res, next) => {
-     logger.info(`${req.method} ${req.path}`, {
-          ip: req.ip,
-          userAgent: req.get('user-agent')
-     });
-     next();
-});
-
 app.get("/", (req, res) => {
      res.send("Hello from index.js of admin-service");
 })
 
-// Health check
-app.get('/health', (req, res) => {
-     res.status(200).json({
-          success: true,
-          message: 'Admin Service is healthy',
-          timestamp: new Date().toISOString()
-     });
+// /readyz: Postgres only. Reads (stations, trains, schedules) don't need Kafka,
+// so a Kafka outage shouldn't pull the whole admin API out of rotation. Publish
+// failures are handled per write in services/.
+registerHealthRoutes({
+     app,
+     service: config.SERVICE_NAME,
+     isShuttingDown: () => shuttingDown,
+     checks: {
+          postgres: () => prisma.$queryRaw`SELECT 1`,
+     },
 });
 
 // API Routes - All protected by auth middleware
@@ -71,6 +73,7 @@ const startServer = async () => {
           installGracefulShutdown({
                logger,
                steps: [
+                    readinessDrainStep(() => { shuttingDown = true; }, config.SHUTDOWN_DRAIN_DELAY_MS),
                     { name: 'http server', fn: () => closeHttpServer(server, logger) },
                     { name: 'kafka producer', fn: () => disconnectProducer() },
                     { name: 'prisma', fn: () => prisma.$disconnect() },
@@ -78,7 +81,7 @@ const startServer = async () => {
           });
 
      } catch (error) {
-          logger.error('Failed to start server', error);
+          logger.error('Failed to start server', { err: error });
           process.exit(1);
      }
 };

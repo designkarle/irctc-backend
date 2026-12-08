@@ -4,7 +4,9 @@ const { config } = require('.');
 
 const kafka = new Kafka({
      clientId: config.KAFKA_CLIENT_ID,
-     brokers: [config.KAFKA_BROKER || 'localhost:9093'],
+     // A list, not one host: on Amazon MSK there are 2-3 brokers for HA, and the
+     // client should know all of them. No 'localhost' fallback — see config/index.js.
+     brokers: config.KAFKA_BROKER_LIST,
      logLevel: logLevel.ERROR,
      retry: {
           initialRetryTime: 300,
@@ -25,6 +27,13 @@ const producer = kafka.producer({
 });
 
 let isProducerConnected = false;
+
+// KafkaJS reconnects on its own; track the real state for /readyz.
+producer.on(producer.events.DISCONNECT, () => { isProducerConnected = false; });
+producer.on(producer.events.CONNECT, () => { isProducerConnected = true; });
+
+/** Readiness probe: can we publish right now? */
+const isProducerReady = () => isProducerConnected;
 
 const connectProducer = async () => {
      if (!isProducerConnected) {
@@ -59,4 +68,4 @@ const disconnectAll = async () => {
      await disconnectConsumer();
 };
 
-module.exports = { kafka, producer, consumer, connectProducer, disconnectProducer, disconnectConsumer, disconnectAll };
+module.exports = { kafka, producer, consumer, connectProducer, disconnectProducer, disconnectConsumer, disconnectAll, isProducerReady };

@@ -1,13 +1,11 @@
 const asyncHandler = require('../utils/asyncHandler');
-const { BadRequestError } = require('../utils/error');
 const paymentService = require('../services/payment.service');
+
+// Request bodies are validated by validate(...) in payment.route.js
+// (see validators/payment.schema.js) before these handlers run.
 
 exports.createPaymentOrder = asyncHandler(async (req, res) => {
      const { bookingId, amount, userId, idempotencyKey } = req.body;
-
-     if (!bookingId || !amount || !userId || !idempotencyKey) {
-          throw new BadRequestError('bookingId, amount, userId, and idempotencyKey are required');
-     }
 
      const result = await paymentService.createPaymentOrder(bookingId, amount, userId, idempotencyKey);
 
@@ -26,10 +24,6 @@ exports.verifyAndCapturePayment = asyncHandler(async (req, res) => {
      const { paymentOrderId } = req.params;
      const { gatewayPaymentId, gatewaySignature } = req.body;
 
-     if (!gatewayPaymentId || !gatewaySignature) {
-          throw new BadRequestError('gatewayPaymentId and gatewaySignature are required');
-     }
-
      const result = await paymentService.verifyAndCapturePayment(
           paymentOrderId,
           gatewayPaymentId,
@@ -41,10 +35,6 @@ exports.verifyAndCapturePayment = asyncHandler(async (req, res) => {
 
 exports.initiateRefund = asyncHandler(async (req, res) => {
      const { paymentOrderId, amount, reason, idempotencyKey } = req.body;
-
-     if (!paymentOrderId || !amount || !idempotencyKey) {
-          throw new BadRequestError('paymentOrderId, amount, and idempotencyKey are required');
-     }
 
      const result = await paymentService.initiateRefund(paymentOrderId, amount, reason, idempotencyKey);
 
