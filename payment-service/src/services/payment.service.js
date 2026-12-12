@@ -549,4 +549,10 @@ module.exports = {
      verifyAndCapturePayment,
      initiateRefund,
      getPaymentOrder,
+
+     // Exported for tests: the CAS helper (tests/integration) and the event
+     // builders, so the contract test checks exactly what we publish.
+     casUpdatePaymentOrder,
+     paymentSuccessEvent,
+     paymentFailedEvent,
 };

@@ -1,0 +1,12 @@
+{
+  "name": "irctc-backend",
+  "private": true,
+  "description": "Root test runner. Each service keeps its own package.json and node_modules.",
+  "scripts": {
+    "test:unit": "node scripts/run-tests.js test:unit && node scripts/run-tests.js test:api",
+    "test:integration": "node scripts/run-tests.js test:integration",
+    "test:contracts": "npm --prefix contracts test && node scripts/run-tests.js test:contract",
+    "test:e2e": "npm --prefix e2e test",
+    "test": "npm run test:unit && npm run test:contracts && npm run test:integration"
+  }
+}

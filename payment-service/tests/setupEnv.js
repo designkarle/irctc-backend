@@ -1,0 +1,10 @@
+process.env.NODE_ENV = 'test';
+process.env.LOG_LEVEL = 'error';
+process.env.DATABASE_URL ??= 'postgres://test:test@localhost:5432/test';
+process.env.KAFKA_BROKERS ??= 'localhost:9093';
+process.env.ALLOWED_ORIGINS ??= 'http://localhost:3000';
+process.env.INTERNAL_SERVICE_KEY ??= 'test-internal-key-123456';
+process.env.PAYMENT_GATEWAY ??= 'razorpay';
+process.env.RAZORPAY_KEY_ID ??= 'rzp_test_key';
+process.env.RAZORPAY_KEY_SECRET ??= 'test_key_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET ??= 'test_webhook_secret';

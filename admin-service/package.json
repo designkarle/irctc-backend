@@ -25,7 +25,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "jest": "^30.5.2",
     "nodemon": "^3.1.14",
-    "prisma": "^7.4.1"
+    "prisma": "^7.4.1",
+    "supertest": "^7.3.2"
   }
 }

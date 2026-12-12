@@ -158,6 +158,7 @@ async function forceReleaseSeatLocks(scheduleId, seatIds, fromSeq, toSeq) {
 }
 
 module.exports = {
+     buildLockKeys,
      acquireSeatLocks,
      releaseSeatLocks,
      forceReleaseSeatLocks,

@@ -12,7 +12,9 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "nodemon": "^3.1.11"
+    "jest": "^30.5.2",
+    "nodemon": "^3.1.11",
+    "supertest": "^7.3.2"
   },
   "dependencies": {
     "@sendgrid/mail": "^8.1.6",
