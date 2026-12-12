@@ -219,7 +219,9 @@ const createBooking = async (userId, scheduleId, seatIds, passengers, idempotenc
      // 2. Claim the idempotency key BEFORE doing any work. A concurrent duplicate
      //    now loses here — on the unique constraint — instead of racing all the way
      //    through seat holds and payment-order creation alongside us.
-     const idempotencyEventKey = `booking:${idempotencyKey}`;
+     // Keys are client-chosen, so they are unique only per caller.
+     const scopedIdempotencyKey = `${userId}:${idempotencyKey}`;
+     const idempotencyEventKey = `booking:${scopedIdempotencyKey}`;
      const claim = await claimIdempotency(idempotencyEventKey);
      if (claim.replay) return claim.replay;
 
@@ -302,7 +304,7 @@ const createBooking = async (userId, scheduleId, seatIds, passengers, idempotenc
                     toStationId: toStationId || null,      // --- SEGMENT BOOKING
                     fromSeq: fromSeq || null,              // --- SEGMENT BOOKING
                     toSeq: toSeq || null,                  // --- SEGMENT BOOKING
-                    idempotencyKey,
+                    idempotencyKey: scopedIdempotencyKey,
                     lockExpiresAt,
                     seats: {
                          create: bookingSeats.map((seat, index) => ({
