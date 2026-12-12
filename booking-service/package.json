@@ -5,7 +5,21 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "test": "jest --runInBand",
+    "test:unit": "jest tests/unit",
+    "test:api": "jest tests/api",
+    "test:contract": "jest tests/contract",
+    "test:integration": "jest tests/integration --runInBand",
+    "test:watch": "jest --watch",
+    "coverage": "jest --coverage"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "setupFiles": [
+      "<rootDir>/tests/setupEnv.js"
+    ],
+    "testTimeout": 60000
   },
   "keywords": [],
   "author": "",
@@ -27,7 +41,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.2",
+    "@testcontainers/redis": "^12.2.2",
+    "jest": "^30.5.2",
     "nodemon": "^3.1.14",
-    "prisma": "^7.4.1"
+    "prisma": "^7.4.1",
+    "supertest": "^7.3.2",
+    "testcontainers": "^12.2.2"
   }
 }

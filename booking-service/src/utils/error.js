@@ -1,6 +1,9 @@
 class AppError extends Error {
      constructor(message, statusCode, code) {
           super(message);
+          // 'StaleStateError' instead of the generic 'Error' — shows up in logs
+          // (config/logger.js serialises err.name) and in test assertions.
+          this.name = this.constructor.name;
           this.statusCode = statusCode;
           this.code = code;
           Error.captureStackTrace(this, this.constructor);

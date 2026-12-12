@@ -1,60 +1,29 @@
+// RUNNING the app. src/app.js builds Express; this file starts the Kafka
+// consumer, lock-expiry job, outbox relay, HTTP port and graceful shutdown.
 require('dotenv').config();
-const express = require('express');
-const helmet = require('helmet');
 const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
-const cookieParser = require('cookie-parser');
 
-const { corsMiddleware } = require('./middlewares/cors.middleware');
-const errorHandler = require('./middlewares/error.middleware');
-const { reqLogger } = require('./middlewares/req.middleware');
 const { disconnectProducer, disconnectConsumer, isProducerReady } = require('./config/kafka');
 const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
-const { registerHealthRoutes } = require('../../shared/utils/health');
-const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 
 const prisma = require('./config/prisma');
 const outbox = require('./utils/outbox');
-const inventoryRoutes = require('./routes/inventory.route');
 const inventoryConsumer = require('./kafka/consumer/inventory.consumer');
 const { startLockExpiryJob, stopLockExpiryJob } = require('./utils/lockExpiry');
-
-const app = express();
+const { createApp } = require('./app');
 
 let shuttingDown = false;
 
-// FIRST: every log line after this point carries the request's correlation id.
-app.use(requestContextMiddleware);
-app.use(corsMiddleware);
-app.use(helmet({
-     crossOriginOpenerPolicy: false,
-     crossOriginEmbedderPolicy: false
-}));
-app.use(reqLogger);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-
-app.get("/", (req, res) => {
-     res.send("Hello from inventory-service");
-})
-
 // /readyz: Postgres (seat state) and the Kafka producer (availability events).
-registerHealthRoutes({
-     app,
-     service: config.SERVICE_NAME,
+const app = createApp({
+     serviceName: config.SERVICE_NAME,
      isShuttingDown: () => shuttingDown,
      checks: {
           postgres: () => prisma.$queryRaw`SELECT 1`,
           kafkaProducer: () => isProducerReady(),
      },
 });
-
-// API Routes
-app.use(inventoryRoutes);
-
-// Error handler
-app.use(errorHandler);
 
 const startServer = async () => {
      try {
@@ -93,5 +62,3 @@ const startServer = async () => {
 };
 
 startServer();
-
-module.exports = app;

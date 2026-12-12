@@ -1,0 +1,19 @@
+{
+  "name": "irctc-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kafka event schemas shared by every service. Producers and consumers test against these.",
+  "main": "events.js",
+  "scripts": {
+    "test": "jest"
+  },
+  "jest": {
+    "testEnvironment": "node"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "jest": "^30.5.2"
+  }
+}

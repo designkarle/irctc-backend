@@ -1314,4 +1314,11 @@ module.exports = {
      getUserBookings,
      verifyPayment,
      recoverStuckBooking,
+
+     // Internal helpers, exported so tests can exercise them directly
+     // (tests/unit/casUpdateBooking.test.js, tests/integration/idempotency.int.test.js).
+     casUpdateBooking,
+     claimIdempotency,
+     completeIdempotency,
+     releaseIdempotency,
 };

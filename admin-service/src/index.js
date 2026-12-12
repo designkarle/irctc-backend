@@ -1,65 +1,26 @@
+// RUNNING the app. src/app.js builds Express; this file opens the port and
+// installs graceful shutdown.
 require('dotenv').config();
-const express = require('express');
-const helmet = require('helmet');
 const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
-const cookieParser = require('cookie-parser');
-// Routes
-const stationRoutes = require('./routes/station.route');
-const trainRoutes = require('./routes/train.route');
-const scheduleRoutes = require('./routes/schedule.route');
 
-// Middlewares
-const { corsMiddleware } = require('./middlewares/cors.middleware');
-const errorHandler = require('./middlewares/error.middleware');
-const { reqLogger } = require('./middlewares/req.middleware');
 const { disconnectProducer } = require('./config/kafka');
 const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
-const { registerHealthRoutes } = require('../../shared/utils/health');
-const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 const prisma = require('./config/prisma');
-
-const app = express();
+const { createApp } = require('./app');
 
 let shuttingDown = false;
-
-// FIRST: every log line after this point carries the request's correlation id.
-app.use(requestContextMiddleware);
-app.use(corsMiddleware);
-app.use(helmet({
-     crossOriginOpenerPolicy: false,
-     crossOriginEmbedderPolicy: false
-}));
-// One structured line per request (method, path, status, duration, requestId).
-// The old extra middleware here logged every request a second time.
-app.use(reqLogger);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-
-app.get("/", (req, res) => {
-     res.send("Hello from index.js of admin-service");
-})
 
 // /readyz: Postgres only. Reads (stations, trains, schedules) don't need Kafka,
 // so a Kafka outage shouldn't pull the whole admin API out of rotation. Publish
 // failures are handled per write in services/.
-registerHealthRoutes({
-     app,
-     service: config.SERVICE_NAME,
+const app = createApp({
+     serviceName: config.SERVICE_NAME,
      isShuttingDown: () => shuttingDown,
      checks: {
           postgres: () => prisma.$queryRaw`SELECT 1`,
      },
 });
-
-// API Routes - All protected by auth middleware
-app.use("/stations", stationRoutes);
-app.use("/trains", trainRoutes);
-app.use("/schedules", scheduleRoutes);
-
-// Error handler (must be last)
-app.use(errorHandler);
 
 const startServer = async () => {
      try {
@@ -87,5 +48,3 @@ const startServer = async () => {
 };
 
 startServer();
-
-module.exports = app;

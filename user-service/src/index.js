@@ -1,43 +1,21 @@
+// RUNNING the app. src/app.js builds Express; this file opens the port and
+// installs graceful shutdown.
 require('dotenv').config();
-const express = require('express');
-const cookieParser = require('cookie-parser');
-const helmet = require('helmet');
 const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
 
-const authRoutes = require('./routes/auth.route');
-const userRoutes = require('./routes/user.route');
-
-const { corsMiddleware } = require('./middlewares/cors.middleware');
-const errorHandler = require('./middlewares/error.middleware');
-const { reqLogger } = require('./middlewares/req.middleware');
 const { disconnectProducer } = require('./config/kafka');
 const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
-const { registerHealthRoutes } = require('../../shared/utils/health');
-const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 const prisma = require('./config/prisma');
 const { RedisClient } = require('./config/redis');
-
-const app = express();
+const { createApp } = require('./app');
 
 let shuttingDown = false;
 
-// FIRST: every log line after this point carries the request's correlation id.
-app.use(requestContextMiddleware);
-app.use(corsMiddleware);
-app.use(helmet({
-     crossOriginOpenerPolicy: false,
-     crossOriginEmbedderPolicy: false,
-}));
-app.use(reqLogger);
-app.use(express.json());
-app.use(cookieParser());
-
 // /readyz: Postgres (users) and Redis (OTP sessions + refresh-token JTIs have no
 // DB fallback, so login/signup genuinely can't work without it).
-registerHealthRoutes({
-     app,
-     service: config.SERVICE_NAME,
+const app = createApp({
+     serviceName: config.SERVICE_NAME,
      isShuttingDown: () => shuttingDown,
      checks: {
           postgres: () => prisma.$queryRaw`SELECT 1`,
@@ -45,20 +23,11 @@ registerHealthRoutes({
      },
 });
 
-app.use("/auth", authRoutes);
-app.use("/user", userRoutes);
-
-app.get("/", (req, res) => {
-     res.send("Hello from index.js of user-service");
-})
-
-app.use(errorHandler)
-
 const startServer = async () => {
      try {
           const server = app.listen(config.PORT, () => {
                logger.info(`${config.SERVICE_NAME} is running on port ${config.PORT}`);
-          })
+          });
           // B7: ordered teardown instead of nesting everything inside server.close.
           installGracefulShutdown({
                logger,
@@ -71,8 +40,9 @@ const startServer = async () => {
                ],
           });
      } catch (error) {
-          logger.error("Failed to Start Server", { err: error });
+          logger.error('Failed to Start Server', { err: error });
           process.exit(1);
      }
-}
+};
+
 startServer();

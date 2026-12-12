@@ -1,50 +1,25 @@
+// RUNNING the app. src/app.js builds Express; this file starts everything else:
+// Kafka consumer, expiry job, outbox relay, HTTP port, graceful shutdown.
+// Nothing should ever require() this file — require('./app') instead.
 require('dotenv').config();
-const express = require('express');
-const helmet = require('helmet');
 const { config } = require('./config'); // validates env first — exits on bad config
 const logger = require('./config/logger');
-const cookieParser = require('cookie-parser');
 
-const { corsMiddleware } = require('./middlewares/cors.middleware');
-const errorHandler = require('./middlewares/error.middleware');
-const { reqLogger } = require('./middlewares/req.middleware');
 const { disconnectProducer, disconnectConsumer, isProducerReady } = require('./config/kafka');
 const { RedisClient } = require('./config/redis');
 const { installGracefulShutdown, closeHttpServer, readinessDrainStep } = require('../../shared/utils/gracefulShutdown');
-const { registerHealthRoutes } = require('../../shared/utils/health');
-const { requestContextMiddleware } = require('../../shared/utils/requestContext');
 
 const prisma = require('./config/prisma');
 const outbox = require('./utils/outbox');
-const bookingRoutes = require('./routes/booking.route');
 const bookingConsumer = require('./kafka/consumer/booking.consumer');
 const { startBookingExpiryJob, stopBookingExpiryJob } = require('./utils/bookingExpiry');
-
-const app = express();
+const { createApp } = require('./app');
 
 let shuttingDown = false;
 
-// FIRST: every log line after this point carries the request's correlation id.
-app.use(requestContextMiddleware);
-app.use(corsMiddleware);
-app.use(helmet({
-     crossOriginOpenerPolicy: false,
-     crossOriginEmbedderPolicy: false
-}));
-app.use(reqLogger);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-
-app.get("/", (req, res) => {
-     res.send("Hello from booking-service");
-})
-
-// /livez: process only. /readyz: can we take bookings? Needs Postgres (state),
-// Redis (seat locks) and the Kafka producer (saga events).
-registerHealthRoutes({
-     app,
-     service: config.SERVICE_NAME,
+// /readyz needs Postgres (state), Redis (seat locks) and the Kafka producer (saga events).
+const app = createApp({
+     serviceName: config.SERVICE_NAME,
      isShuttingDown: () => shuttingDown,
      checks: {
           postgres: () => prisma.$queryRaw`SELECT 1`,
@@ -52,12 +27,6 @@ registerHealthRoutes({
           kafkaProducer: () => isProducerReady(),
      },
 });
-
-// API Routes
-app.use(bookingRoutes);
-
-// Error handler (must be last)
-app.use(errorHandler);
 
 const startServer = async () => {
      try {
@@ -111,5 +80,3 @@ const startServer = async () => {
 };
 
 startServer();
-
-module.exports = app;
