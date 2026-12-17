@@ -41,12 +41,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "^12.2.2",
-    "@testcontainers/redis": "^12.2.2",
+    "@testcontainers/postgresql": "^12.2.3",
+    "@testcontainers/redis": "^12.2.3",
     "jest": "^30.5.2",
     "nodemon": "^3.1.14",
     "prisma": "^7.4.1",
     "supertest": "^7.3.2",
-    "testcontainers": "^12.2.2"
+    "testcontainers": "^12.2.3"
   }
 }

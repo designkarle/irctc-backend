@@ -125,7 +125,8 @@ async function main() {
           `E2E_TO_CODE=${to.code}`,
           `E2E_DATE=${date}`,
           `E2E_SCHEDULE_ID=${schedule.id}`,
-          `# For k6: -e SCHEDULE_ID=${schedule.id} -e SEAT_ID=${train.seats[0].id}`,
+          // Each k6 contention run (and each e2e run) uses up one seat. Spare ids:
+          ...train.seats.map((s) => `# k6: -e SCHEDULE_ID=${schedule.id} -e SEAT_ID=${s.id}   (seat ${s.seatNumber})`),
      ].join('\n');
      fs.writeFileSync(path.join(__dirname, 'seed.env'), `${env}\n`);
      console.log(`\nWrote e2e/seed.env:\n${env}`);
