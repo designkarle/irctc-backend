@@ -49,9 +49,11 @@ export default function () {
           idempotencyKey: `k6-${__VU}-${Date.now()}`,
      }), { headers: { 'Content-Type': 'application/json', 'x-user-id': `k6-user-${__VU}` } });
 
-     if (res.status === 201) won.add(1);
-     else if (res.status === 409) lostCorrectly.add(1);
-     else if (res.status >= 500) serverErrors.add(1);
+     // Add 0 or 1 on EVERY request, so each counter always has data and its
+     // threshold is a real check (a counter that was never touched proves nothing).
+     won.add(res.status === 201 ? 1 : 0);
+     lostCorrectly.add(res.status === 409 ? 1 : 0);
+     serverErrors.add(res.status >= 500 ? 1 : 0);
 
      check(res, { 'answered 201 or 409': (r) => r.status === 201 || r.status === 409 });
 }
